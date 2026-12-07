@@ -55,7 +55,7 @@ def test_robust_gate_blocks_then_fires_only_on_capture_predicate(ts):
     assert len(f_rob) == 1 and f_rob[0]["rob"] and lab_rob == "NET_CAPTURE"
 
 
-# ---- 라벨 의미 (docs/146 §4, manifest verdict) ---------------------------------
+# ---- 라벨 의미 (docs/146 v1.1 §4, manifest verdict) ------------------------------
 def _M():
     import pathlib
     import sys
@@ -64,51 +64,90 @@ def _M():
     return M
 
 
-def _net(M, per_point):
-    """per_point = 점별 seed 5 개 포획 수 (χ 내림차순 g0, g1, g2)."""
-    return {p["name"]: dict(zip(M.SEEDS, v)) for p, v in zip(M.POINTS, per_point)}
+def _net(M, G=(10, 20, 40), U=(10, 10), I=10, override=None):
+    """칸별·점별 seed 5 개 포획 수. 스칼라는 5 seed 동일값, 리스트는 그대로. override = {(arm, point): [5 값]}."""
+    def row(v):
+        return dict(zip(M.SEEDS, v if isinstance(v, (list, tuple)) and len(v) == 5 else [v] * 5))
+    vals = {"G": dict(zip(M.ARMS["G"]["points"], G)), "U": dict(zip(M.ARMS["U"]["points"], U)),
+            "I": {M.ARMS["I"]["points"][0]: I}}
+    net = {a: {p: row(v) for p, v in d.items()} for a, d in vals.items()}
+    for (a, p), v in (override or {}).items():
+        net[a][p] = row(v)
+    return net
 
 
-def test_e10_label_semantics_opens_and_order():
+def _same(net):
+    return {a: {p: dict(d) for p, d in pts.items()} for a, pts in net.items()}
+
+
+def test_e10_label_semantics_all_supported():
     M = _M()
-    net = _net(M, [[5, 8, 3, 6, 4], [20, 25, 18, 30, 22], [40, 35, 29, 10, 50]])
-    v = M.verdict(net, net)
-    assert v["P-E10a"]["verdict"] == "GATE_OPENS" and v["P-E10a"]["n_open"] == 4
-    assert v["P-E10b"]["verdict"] == "ORDER_SUPPORTED"
-    assert v["P-E10c"]["verdict"] == "BUDGET_CONVERGED"            # 1e7 == 3e7 → d 0
+    net = _net(M, G=(5, 20, [40, 35, 29, 30, 50]), U=(8, [10, 12, 9, 20, 15]), I=[20, 15, 14, 10, 30])
+    v = M.verdict(net, _same(net))
+    assert v["P-E10a"]["verdict"] == "GATE_OPENS" and v["P-E10a"]["n_open"] == 5
+    assert v["P-E10h1"]["verdict"] == "VIABILITY_GATE_HELPS"         # d = 30,23,20,10,35 → 중앙값 23, 양수 5
+    assert v["P-E10h2"]["verdict"] == "LIMITERS_HELP_UNDER_GATE"     # d = 20,20,15,20,20
+    assert v["budget"]["verdict"] == "BUDGET_CONVERGED"              # 1e7 == 3e7 → d 0
+    assert v["report"]["order_G_monotone"] is True
 
 
-def test_e10_label_semantics_null_and_order_fail():
+def test_e10_label_semantics_boundaries():
     M = _M()
-    # 낮은 χ 에서 seed 2 개만 문턱 이상 → NULL (3 필요). 28 은 문턱 미달 (29 는 통과 — 경계)
-    v = M.verdict(_net(M, [[5] * 5, [10] * 5, [29, 29, 28, 28, 0]]), _net(M, [[5] * 5, [10] * 5, [29, 29, 28, 28, 0]]))
+    g2 = M.POINTS[-1]["name"]
+    # 수준: 29 는 통과, 28 은 미달 → 2/5 → NULL
+    v = M.verdict(*([_net(M, override={("G", g2): [29, 29, 28, 28, 0]})] * 2))
     assert v["P-E10a"]["verdict"] == "GATE_NULL" and v["P-E10a"]["n_open"] == 2
-    # 단조지만 양 끝 차 12 < 13 → 순서 미지지 / 13 이면 지지 (경계)
-    assert M.verdict(_net(M, [[10] * 5, [15] * 5, [22] * 5]), _net(M, [[10] * 5, [15] * 5, [22] * 5]))["P-E10b"]["verdict"] == "ORDER_NOT_SUPPORTED"
-    assert M.verdict(_net(M, [[10] * 5, [15] * 5, [23] * 5]), _net(M, [[10] * 5, [15] * 5, [23] * 5]))["P-E10b"]["verdict"] == "ORDER_SUPPORTED"
-    # 가운데가 꺼지면 (비단조) 끝 차가 커도 미지지
-    assert M.verdict(_net(M, [[10] * 5, [5] * 5, [60] * 5]), _net(M, [[10] * 5, [5] * 5, [60] * 5]))["P-E10b"]["verdict"] == "ORDER_NOT_SUPPORTED"
-    # 열렸지만 순서는 미지지일 수 있다 (두 판정은 독립): 기준 그물도 높으면
-    v = M.verdict(_net(M, [[50] * 5, [50] * 5, [55] * 5]), _net(M, [[50] * 5, [50] * 5, [55] * 5]))
-    assert v["P-E10a"]["verdict"] == "GATE_OPENS" and v["P-E10b"]["verdict"] == "ORDER_NOT_SUPPORTED"
+    # H1: 중앙값 13 · 양수 4 → 지지 / 중앙값 12 → 미지지 / 중앙값 크지만 양수 3 → 미지지
+    base = {("U", g2): [10] * 5}
+    for gv, lab in (([23, 23, 23, 23, 0], "VIABILITY_GATE_HELPS"), ([22, 22, 22, 22, 0], "H1_NOT_SUPPORTED"),
+                    ([60, 60, 60, 0, 0], "H1_NOT_SUPPORTED")):
+        n = _net(M, I=10, override={**base, ("G", g2): gv})
+        assert M.verdict(n, _same(n))["P-E10h1"]["verdict"] == lab, gv
+    # H2 는 H1 과 독립: G 가 U 를 이기고 I 와는 같으면 H1 지지 · H2 미지지
+    n = _net(M, G=(5, 20, 40), U=(5, 10), I=40)
+    v = M.verdict(n, _same(n))
+    assert v["P-E10h1"]["verdict"] == "VIABILITY_GATE_HELPS" and v["P-E10h2"]["verdict"] == "H2_NOT_SUPPORTED"
+    # G 가 U 보다 낮으면 (게이트가 손해) 미지지 — 음의 방향 라벨은 따로 두지 않는다 (보고에 차이 값)
+    n = _net(M, G=(5, 20, 10), U=(5, 40), I=10)
+    assert M.verdict(n, _same(n))["P-E10h1"]["verdict"] == "H1_NOT_SUPPORTED"
 
 
 def test_e10_label_semantics_budget():
     M = _M()
-    net3 = _net(M, [[5] * 5, [20] * 5, [40] * 5])
-    up = {n: {s: x + 6 for s, x in d.items()} for n, d in net3.items()}      # 1e7 스냅샷이 전부 +6 → 예산 키우면 하락
-    assert M.verdict(net3, up)["P-E10c"]["verdict"] == "BUDGET_UNDERTRAINED"
-    near = {n: {s: x + 3 for s, x in d.items()} for n, d in net3.items()}    # |중앙값| 3 < 4
-    assert M.verdict(net3, near)["P-E10c"]["verdict"] == "BUDGET_CONVERGED"
-    down = {n: {s: x - 6 for s, x in d.items()} for n, d in net3.items()}    # 예산 키우면 상승 (반대 방향) → MIXED
-    assert M.verdict(net3, down)["P-E10c"]["verdict"] == "BUDGET_MIXED"
+    net3 = _net(M)
+    shift = lambda k: {a: {p: {s: x + k for s, x in d.items()} for p, d in pts.items()} for a, pts in net3.items()}
+    assert M.verdict(net3, shift(6))["budget"]["verdict"] == "BUDGET_UNDERTRAINED"   # 예산 키우면 하락
+    assert M.verdict(net3, shift(3))["budget"]["verdict"] == "BUDGET_CONVERGED"      # |중앙값| 3 < 4
+    assert M.verdict(net3, shift(-6))["budget"]["verdict"] == "BUDGET_MIXED"         # 예산 키우면 상승
+    assert M.verdict(net3, shift(6))["budget"]["n"] == 30
 
 
-def test_e10_points_exact_ticks_and_chi():
+def test_e10_points_arms_and_slots():
     M = _M()
     assert [p["deploy_ticks"] for p in M.POINTS] == [6, 4, 3]
     assert [p["chi"] for p in M.POINTS] == pytest.approx([0.52, 0.2311, 0.13], abs=5e-4)
-    assert all(p["fire_gate"] == "robust" for p in M.POINTS)
+    assert M.ARMS["G"]["fire_gate"] == M.ARMS["I"]["fire_gate"] == "robust" and M.ARMS["U"]["fire_gate"] == "off"
+    assert M.ARMS["I"]["limiter_inert"] and not M.ARMS["G"]["limiter_inert"] and M.ROE == "post_shot"
+    assert len(M.slots()) == 30 and len({M.ARMS[a]["jseed"] for a in M.ARMS}) == 3
+
+
+def test_gate_with_post_shot_roe_lets_gated_shot_capture():
+    """v1.1 전제: post_shot 이면 무장 요청한 limiter 가 발사 전에 kinetic 으로 끝내지 않고, 게이트 발사가 그물 포획.
+    (기본 ROE 'a' 에서는 같은 장면이 HARD_KILL 로 끝나 그물 비교가 limiter 에 불리해진다.)"""
+    def run(spec):
+        env = FS1Env(spec, seed=0)
+        np.random.seed(1)
+        env.reset(seed=1)
+        hl = {l: np.array([0, 0, 0, 1.0], np.float32) for l in env.limiter_ids}
+        hl["finisher_0"] = np.array([0, 0, 0, 16.0, 1.0], np.float32)
+        done, lab = False, None
+        while not done:
+            _, _, done, info = env.step({**hl, "adversary_0": np.zeros(3, np.float32)})
+            lab = info["finisher_0"].get("m4_outcome") or lab
+        return lab
+    assert run(FS1Spec(fire_gate="robust")) == "HARD_KILL"
+    assert run(FS1Spec(fire_gate="robust", limiter_roe="post_shot")) == "NET_CAPTURE"
+    assert run(FS1Spec(fire_gate="robust", limiter_inert=True)) == "NET_CAPTURE"
 
 
 def test_gate_ignores_r_fire_action():

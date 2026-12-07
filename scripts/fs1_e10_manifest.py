@@ -1,14 +1,18 @@
-"""Seal E10 = 발사 게이트 학습 방어 — docs/146. 격자·생산·판정 규칙의 단일 원천.
+"""Seal E10 = 발사 게이트 학습 방어 — docs/146 (v1.1). 칸·격자·생산·판정 규칙의 단일 원천.
 
     python scripts/fs1_e10_manifest.py     # 결과 보기 전 봉인 (artifacts/fs1/e10_manifest.json)
 
-질문: 발사를 포획 술어로 막은 (FS1Spec.fire_gate="robust") 학습 방어의 확보 포획 수는, 그 방어 전용으로
-적응한 레드팀 상대로, χ 가 낮아질수록 오르는가.
+v1.1 질문 (신청서 가설의 시험 형태):
+  H1 — 포획 가능성 (보장 판정) 으로 발사를 정하는 학습 방어가, 학습한 발사 거리로 쏘는 학습 방어보다 그물 포획이 많은가.
+  H2 — 게이트 아래에서 경로 제한기가 있을 때가 무력화했을 때보다 그물 포획이 많은가.
+  (+ 수준) — 게이트 학습 방어가 낮은 χ 에서 문턱 이상으로 열리는가.
+모든 비교 상대 = 각 방어 전용으로 적응한 레드팀 (det, 3e7).
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import math
 import pathlib
 import statistics
 import sys
@@ -21,111 +25,165 @@ MANIFEST = ROOT / "artifacts" / "fs1" / "e10_manifest.json"
 
 TS = [1.0, 0.6666666667, 0.5]                      # τ = 0.30 / 0.20 / 0.15 s — 정확히 6 / 4 / 3 tick (E8 관례, 반올림 없음)
 POINTS = [{"name": f"g{i}", "tau_scale": ts, "tau": round(TAU0 * ts, 6), "deploy_ticks": _deploy_ticks(TAU0 * ts),
-           "chi": round(ts ** 2 / RHO_B, 4), "theta_scale": 1.0, "aim": "cv", "mu": 0.35, "fire_gate": "robust"}
+           "chi": round(ts ** 2 / RHO_B, 4), "theta_scale": 1.0, "aim": "cv", "mu": 0.35}
           for i, ts in enumerate(TS)]
+ROE = "post_shot"                                  # v1.1: 전 칸 공통 — limiter 는 첫 발사 전 kinetic 금지 (E7-c 손잡이)
+ARMS = {                                           # 칸 → 세계 플래그·점·레드팀 seed 대역
+    "G": {"fire_gate": "robust", "limiter_inert": False, "points": ["g0", "g1", "g2"], "jseed": 335000,
+          "role": "gated learned defense (judgment for level, H1, H2)"},
+    "U": {"fire_gate": "off", "limiter_inert": False, "points": ["g1", "g2"], "jseed": 336000,
+          "role": "ungated learned defense = learned fire distance (H1 control)"},
+    "I": {"fire_gate": "robust", "limiter_inert": True, "points": ["g2"], "jseed": 337000,
+          "role": "gated learned defense with inert limiters (H2 control)"},
+}
 SEEDS = [40, 41, 42, 43, 44]
 N = 240
-SEED0, STRIDE = 380000, 1000                       # 평가 seed 대역 (E7-b 276000·E8 360000 과 분리)
-JSEED = 335000                                     # 레드팀: + idx*100 + seed (E7 277000·E1 30x000·E1b 310000·E8 315000·R1 32x000 과 분리)
+SEED0, STRIDE = 380000, 1000                       # 평가 seed: 380000 + idx*1000 — 같은 점이면 칸끼리 같은 평가 seed (공통 난수)
 BUDGET, SNAPSHOTS = 3e7, (1e7, 2e7)
 THR_OPEN, NEED_OPEN = 29, 3                        # 문턱 29/240 = 기존 등록값 승계 (docs/126·129), seed 5 중 3
-ORDER_MARGIN = 13                                  # 2·√2·4.56 = 12.9 (R0 반복성: 정합 det 평가 1 회의 이항 SD 4.56/240 @ 23/240)
-BUDGET_D, BUDGET_POS = 4, 10                       # R1 (docs/138) 규칙 승계: 중앙값 ≥ 4 ∧ 15 중 ≥ 10 양수
+MARGIN = 13                                        # 2·√2·4.56 = 12.9 (R0 반복성: 정합 det 평가 1 회의 이항 SD 4.56/240 @ 23/240)
+NEED_PAIR = 4                                      # H1·H2: seed 짝 차이 5 중 4 이상 양수
+BUDGET_D = 4                                       # R1 (docs/138) 규칙 승계: 중앙값 ≥ 4 ∧ 2/3 이상 양수 → UNDERTRAINED
+
+
+def slots():
+    return [(a, p, s) for a, spec in ARMS.items() for p in spec["points"] for s in SEEDS]
+
+
+def _pair(net, a, b, p):
+    d = [net[a][p][s] - net[b][p][s] for s in SEEDS]
+    return d, statistics.median(d), sum(x > 0 for x in d)
 
 
 def verdict(net: dict, net_1e7: dict) -> dict:
-    """net[point][seed] = 정합 레드팀 3e7 상대 그물 포획 수 /240 (learned_det). net_1e7 = 같은 레드팀의 1e7 스냅샷 상대.
-    P-E10a 열림 / P-E10b 순서 / P-E10c 예산. 라벨의 뜻은 docs/146 §4."""
-    names = [p["name"] for p in POINTS]                    # χ 내림차순 (g0 = 0.52 … g2 = 0.13)
-    med = {n: statistics.median(net[n][s] for s in SEEDS) for n in names}
-    low = names[-1]
-    n_open = sum(net[low][s] >= THR_OPEN for s in SEEDS)
-    p_a = "GATE_OPENS" if n_open >= NEED_OPEN else "GATE_NULL"
-    mono = all(med[a] <= med[b] for a, b in zip(names, names[1:]))
-    gap = med[low] - med[names[0]]
-    p_b = "ORDER_SUPPORTED" if (mono and gap >= ORDER_MARGIN) else "ORDER_NOT_SUPPORTED"
-    d = [net_1e7[n][s] - net[n][s] for n in names for s in SEEDS]
-    dm, pos = statistics.median(d), sum(x > 0 for x in d)
-    p_c = ("BUDGET_UNDERTRAINED" if (dm >= BUDGET_D and pos >= BUDGET_POS) else
+    """net[arm][point][seed] = 각 방어 전용 det 레드팀 3e7 상대 그물 포획 수 /240 (learned_det).
+    net_1e7 = 같은 레드팀의 1e7 스냅샷 상대. 판정 3 개 (수준·H1·H2) + 예산 조건 라벨. 라벨의 뜻은 docs/146 §4."""
+    low = POINTS[-1]["name"]
+    n_open = sum(net["G"][low][s] >= THR_OPEN for s in SEEDS)
+    lvl = "GATE_OPENS" if n_open >= NEED_OPEN else "GATE_NULL"
+    d1, m1, p1 = _pair(net, "G", "U", low)
+    h1 = "VIABILITY_GATE_HELPS" if (m1 >= MARGIN and p1 >= NEED_PAIR) else "H1_NOT_SUPPORTED"
+    d2, m2, p2 = _pair(net, "G", "I", low)
+    h2 = "LIMITERS_HELP_UNDER_GATE" if (m2 >= MARGIN and p2 >= NEED_PAIR) else "H2_NOT_SUPPORTED"
+    db = [net_1e7[a][p][s] - net[a][p][s] for a, p, s in slots()]
+    dm, pos = statistics.median(db), sum(x > 0 for x in db)
+    bud = ("BUDGET_UNDERTRAINED" if (dm >= BUDGET_D and pos >= math.ceil(2 * len(db) / 3)) else
            "BUDGET_CONVERGED" if abs(dm) < BUDGET_D else "BUDGET_MIXED")
-    return {"median": med, "P-E10a": {"point": low, "n_open": n_open, "verdict": p_a},
-            "P-E10b": {"monotone": mono, "end_gap": gap, "verdict": p_b},
-            "P-E10c": {"d_median": dm, "n_positive": pos, "n": len(d), "verdict": p_c}}
+    med_g = {p: statistics.median(net["G"][p][s] for s in SEEDS) for p in ARMS["G"]["points"]}
+    mono = all(med_g[a] <= med_g[b] for a, b in zip(ARMS["G"]["points"], ARMS["G"]["points"][1:]))
+    mid = POINTS[1]["name"]
+    return {"P-E10a": {"point": low, "n_open": n_open, "verdict": lvl},
+            "P-E10h1": {"point": low, "diffs": d1, "median": m1, "n_positive": p1, "verdict": h1},
+            "P-E10h2": {"point": low, "diffs": d2, "median": m2, "n_positive": p2, "verdict": h2},
+            "budget": {"d_median": dm, "n_positive": pos, "n": len(db), "verdict": bud},
+            "report": {"median_G": med_g, "order_G_monotone": mono,
+                       "order_G_end_gap": med_g[low] - med_g[POINTS[0]["name"]],
+                       "h1_at_mid": _pair(net, "G", "U", mid)[1]}}
 
 
 def build() -> dict:
     body = {
-        "schema": "fs1-e10-manifest-v1",
-        "status": ("sealed 2026-11-19 BEFORE any E10 implementation in JAX or production (contract docs/146; user "
-                   "approval 2026-11-19 'approved, start sealing'). NOT BLIND: before this seal main re-tabulated the "
-                   "episode-level records of the E7-b evaluation (ungated learned defense vs matched 1e7 exploiter: "
-                   "robust tick present in 28-56% of episodes, net capture 5-11%) and ran a wiring probe of the gate "
-                   "against a non-evading straight-in attacker. Changed from the approved draft before seal: middle "
-                   "point chi 0.255 -> 0.231 (tau 0.20 s = exact 4 ticks, E8 convention); scripted reference arm "
-                   "dropped (existing scripted defenders fix r_fire = 12 m, which under the gate misses most of the "
-                   "base-net window at fire distance ~11-14 m; a handicapped reference row would mislead)"),
-        "question": ("with firing gated by the capture predicate itself, does the secured net-capture count of the "
-                     "learned defense against its own adapted red team rise as chi falls"),
+        "schema": "fs1-e10-manifest-v1.1",
+        "status": ("v1 sealed 2026-11-19 (aadc712e38a8199e). AMENDED v1.1 2026-12-07 BEFORE any E10 production or "
+                   "result (none exists): user approval 2026-12-07 ('assume we get positive results — go'). Purpose: "
+                   "turn E10 into the test form of the two URP application hypotheses. Changes: (1) arm U = ungated "
+                   "learned defense (H1 control, chi 0.231 / 0.13) and arm I = gated defense with inert limiters (H2 "
+                   "control, chi 0.13) added; (2) limiter ROE = post_shot in all arms — a pre-seal canonical check showed "
+                   "armed limiters kinetically kill a straight-in attacker before the gated shot (HARD_KILL), which "
+                   "would bias the net-capture comparison against limiters; post_shot also matches the judge, which "
+                   "counts limiter kill radii as blocking escapes DURING deployment (limiters are released at the "
+                   "first fire); (3) judgments rebuilt to three (level, H1, H2) + budget condition label; the former "
+                   "order judgment is demoted to report. NOT BLIND: E7-b episode records re-tabulated before v1 seal; "
+                   "E7-b coop readouts show limiter-dependent robust ticks n_C = 0 in all ungated slots (seen before "
+                   "this amendment)"),
+        "question": ("H1: does firing on the capture predicate (viability) beat a learned fire distance? H2: under the "
+                     "gate, do path limiters raise net capture? level: does the gated defense open at low chi? — each "
+                     "against its own adapted det red team at 3e7"),
         "world_change": {"flag": "FS1Spec.fire_gate = 'robust' (default 'off' is bit-identical to the current world)",
                          "semantics": ("in LOADED a fire request is honoured only on a tick where the capture predicate "
                                        "(v_shot_worst >= 1 and not boxed_in — the same predicate that freezes capture "
                                        "at the fire event, shepherd/env.py) is true; a blocked request consumes no "
                                        "shot, no waste, no fire cost. Hence fire == capture by construction. Under the gate "
                                        "the FCS ignores the r_fire action and requests fire whenever armed, LOADED and "
-                                       "d <= 16 m (the measurement window): a blocked request is free so the fire-distance "
-                                       "choice has no trade-off, and the BC teacher value r_fire = 12 m would otherwise "
-                                       "handicap the base net (window at fire distance ~11-14 m) in favour of the "
-                                       "registered prediction. Learning decides station, acceleration, arm"),
-                         "applies_to": "BC data collection, co-training, exploiter training, evaluation — all stages",
-                         "canonical_tests": "tests/test_fs1_e10_gate.py", "jax": "port + parity (McNemar) before production"},
-        "points": POINTS, "seeds": SEEDS,
-        "held_fixed": "mu 0.35, nu 1.0, theta, R_max, V, a_att (20.45), recipe; only tau (deploy ticks 6/4/3) changes",
-        "production": {"per slot": ("NEW BC -> E8 recipe (arm C-1 recipe, 1.1e8) -> det exploiter 3e7 with snapshots at "
-                                    f"1e7 and 2e7 (jseed {JSEED} + idx*100 + seed); no sto exploiter"),
-                       "slots": len(POINTS) * len(SEEDS),
-                       "code": "E8 production pin + fire_gate knob — JAX session confirms pin and parity",
-                       "smoke": ("per point: env.tau == fsm.tau, realized deploy ticks 6/4/3; gate: no fire event with a "
-                                 "false predicate; training throughput with per-tick judge calls measured before launch")},
+                                       "d <= 16 m (the measurement window). Learning decides station, acceleration, arm"),
+                         "limiter_roe": ("post_shot (FS1Spec.limiter_roe, E7-c): limiter arm channel forced to 0 and "
+                                         "contact kinetic off until the first fire; afterwards as before"),
+                         "limiter_inert": "arm I only: physics kill radius 0 (no kinetic, no escape blocking in the judge)",
+                         "applies_to": "BC data collection, co-training, exploiter training, evaluation — all stages, per arm",
+                         "canonical_tests": "tests/test_fs1_e10_gate.py",
+                         "jax": "gate parity done 11-19 (step-exact 22 eps); gate x post_shot and gate x inert parity before production"},
+        "points": POINTS, "arms": ARMS, "seeds": SEEDS, "limiter_roe": ROE,
+        "held_fixed": "mu 0.35, nu 1.0, theta, R_max, V, a_att (20.45), recipe, ROE; tau (deploy ticks 6/4/3) and arm flags vary",
+        "production": {"per slot": ("NEW BC in the arm's world -> E8 recipe (arm C-1 recipe, 1.1e8) -> det exploiter 3e7 "
+                                    "with snapshots at 1e7 and 2e7 (jseed = arm band + idx*100 + seed); no sto exploiter"),
+                       "slots": len(slots()), "by_arm": {a: len(s["points"]) * len(SEEDS) for a, s in ARMS.items()},
+                       "code": "E8 production pin + fire_gate knob + limiter_roe / limiter_inert (E7-c) — JAX confirms pin and parity",
+                       "smoke": ("per point: env.tau == fsm.tau, realized deploy ticks 6/4/3; gated arms: no fire event with "
+                                 "a false predicate; post_shot: no limiter kinetic before first fire; throughput measured "
+                                 "before launch"),
+                       "server": "no server use until the user explicitly allows it (user 2026-12-07, servers being moved)"},
         "evaluation": {"n": N, "seed0": SEED0, "stride": STRIDE, "env_seed": 0,
-                       "defenders": ["learned_det (judgment, vs det exploiter 3e7)", "learned_sto (report)"],
+                       "defenders": ["learned_det (judgment, vs its det exploiter 3e7)", "learned_sto (report)"],
                        "exploiters": "3e7 (judgment) + 1e7, 2e7 snapshots (budget curve)",
-                       "cli": ("--tau-scale per point --fire-gate robust --mu 0.35 --nu 1.0 --stack r4p --coop-window "
-                               "--env-seed 0"),
-                       "preflight": "the same slot evaluated twice must give identical episodes.jsonl (E9 lesson: torch RNG)"},
-        "rule": {"metric": "net = NET_CAPTURE + CAPTURE_WITH_CONTACT (learned_det vs its det exploiter at 3e7), slot level",
-                 "P-E10a": (f"at chi {POINTS[-1]['chi']}: >= {NEED_OPEN} of {len(SEEDS)} seeds with net >= {THR_OPEN} -> "
-                            "GATE_OPENS, else GATE_NULL"),
-                 "P-E10b": ("seed-median net non-decreasing as chi falls over the 3 points AND median(lowest chi) - "
-                            f"median(base) >= {ORDER_MARGIN} -> ORDER_SUPPORTED, else ORDER_NOT_SUPPORTED"),
-                 "P-E10c": (f"d = net(1e7 snapshot) - net(3e7) per slot ({len(POINTS) * len(SEEDS)} slots): median >= "
-                            f"{BUDGET_D} and >= {BUDGET_POS} positive -> BUDGET_UNDERTRAINED; |median| < {BUDGET_D} -> "
-                            "BUDGET_CONVERGED (meaning: budget effect < 4/240, not a convergence proof); else BUDGET_MIXED"),
-                 "prediction": ("GATE_OPENS and ORDER_SUPPORTED. Basis: head-on window (R/V)(1 - chi/chi*) = 2.5 / 5.1 / "
-                                "6.0 ticks at chi 0.52 / 0.231 / 0.13 (E4 N formula); the gate fires on a 1-tick window. "
-                                "Base net is predicted LOWEST, not zero. Not blind"),
-                 "report": ["share of episodes with a robust tick", "defended (all outcomes)", "penetration",
-                            "budget curve 1e7/2e7/3e7", "learned_sto", "arm and station statistics of the defense"]},
+                       "cli": ("--tau-scale per point --fire-gate <arm> [--limiter-inert for I] --limiter-roe post_shot "
+                               "--mu 0.35 --nu 1.0 --stack r4p --coop-window --env-seed 0"),
+                       "preflight": "the same slot evaluated twice gives identical episodes.jsonl (passed 11-19 on E8 a0/s20)"},
+        "rule": {"metric": "net = NET_CAPTURE + CAPTURE_WITH_CONTACT (learned_det vs its own det exploiter at 3e7), slot level",
+                 "P-E10a level": (f"arm G at chi {POINTS[-1]['chi']}: >= {NEED_OPEN} of {len(SEEDS)} seeds with net >= "
+                                  f"{THR_OPEN} -> GATE_OPENS, else GATE_NULL"),
+                 "P-E10h1": (f"chi {POINTS[-1]['chi']}: d_s = net(G, s) - net(U, s) over the 5 seed indices; median >= "
+                             f"{MARGIN} and >= {NEED_PAIR} positive -> VIABILITY_GATE_HELPS, else H1_NOT_SUPPORTED"),
+                 "P-E10h2": (f"chi {POINTS[-1]['chi']}: d_s = net(G, s) - net(I, s); median >= {MARGIN} and >= "
+                             f"{NEED_PAIR} positive -> LIMITERS_HELP_UNDER_GATE, else H2_NOT_SUPPORTED"),
+                 "budget (condition label)": (f"d = net(1e7 snapshot) - net(3e7) over all {len(slots())} slots: median >= "
+                                              f"{BUDGET_D} and >= 2/3 positive -> BUDGET_UNDERTRAINED; |median| < {BUDGET_D} "
+                                              "-> BUDGET_CONVERGED (budget effect < 4/240, not a convergence proof); else "
+                                              "BUDGET_MIXED. Attached to every claim"),
+                 "pairing": ("seed index s pairs arms only through the same seed number and common evaluation seeds; "
+                             "the defenses are trained independently. The sign count (4 of 5) is the guard"),
+                 "prediction": ("GATE_OPENS; VIABILITY_GATE_HELPS (basis: ungated defenses wasted most robust ticks in E7-b, "
+                                "28-56% of episodes had one vs 5-11% captures; risk: red teams re-adapt to the gate); "
+                                "H2: the judge geometry predicts limiters enlarge the guaranteed set, but every ungated E7-b "
+                                "slot had zero limiter-dependent robust ticks -> H2_NOT_SUPPORTED is the more likely outcome "
+                                "(registered honestly). Not blind"),
+                 "report": ["G across chi (median, order, end gap)", "H1 difference at chi 0.231",
+                            "share of episodes with a robust tick per arm", "defended (all outcomes)", "penetration",
+                            "budget curve 1e7/2e7/3e7", "learned_sto", "arm and station statistics"]},
+        "label_meaning": {
+            "VIABILITY_GATE_HELPS": ("in this world at chi 0.13, against matched 3e7 red teams, the gated learned defense "
+                                     "out-captures the ungated learned defense by >= 13/240 median with >= 4/5 seeds — "
+                                     "not a general claim about viability-based decisions"),
+            "LIMITERS_HELP_UNDER_GATE": ("same conditions, limiters (post-shot ROE) vs inert limiters — not 'cooperation' "
+                                         "(retired vocabulary): limiter-control contribution to the gated net capture"),
+            "GATE_OPENS": "level >= 29/240 in >= 3/5 seeds at chi 0.13 — a reach level under this red-team budget, not a ceiling"},
         "consequence": {
-            "GATE_OPENS + ORDER_SUPPORTED": ("two-sided validation figure: where the analysis says infeasible it stays "
-                                             "closed, where it says feasible the analytic gate opens it; win-rate table "
-                                             "chi x defense with budget labels"),
-            "GATE_NULL": ("the adapted attacker routes around the guaranteed set — the bottleneck is forcing, not window "
-                          "existence; next question = path limiters in the regime where a window exists"),
-            "BUDGET_UNDERTRAINED": "every number is written as an upper estimate ('<='); opening claims are budget-conditional"},
-        "invalid_if": ["any fire event with rob_fire false (gate violation)", "fired but capture unresolved (except "
-                       "episode end / finisher loss)", "budget / completion / paired / manifest / variant-flag mismatch",
-                       "evaluation preflight not reproducible"],
-        "power_memo": ("E7-b seed scatter of the ungated ceiling is large (e.g. 41 / 7 / 19); median of 5 seeds; single "
-                       "matched evaluation binomial SD 3.4-4.6/240 (R0). The order margin 13 = 2*sqrt(2)*4.56"),
+            "H1 + H2 supported": ("application narrative restored: distance-based learned defense collapses against an "
+                                  "adaptive evader, viability-based firing opens it, path limiters contribute under the gate; "
+                                  "win-rate table chi x defense (budget labels)"),
+            "H1 supported, H2 not": ("viability-based firing is the lever; role separation shows no added effect even under "
+                                     "the gate (scoped) -> forcing remains the open problem"),
+            "H1 not supported": ("the exploratory 'firing decision is the bottleneck' reading fails under re-adaptation: the "
+                                 "red team routes around the guaranteed set -> forcing is the bottleneck"),
+            "BUDGET_UNDERTRAINED": "every number is an upper estimate ('<='); claims are budget-conditional"},
+        "invalid_if": ["any fire event with rob_fire false in arms G or I (gate violation)",
+                       "limiter kinetic before the first fire (ROE violation)",
+                       "fired but capture unresolved (except episode end / finisher loss)",
+                       "budget / completion / paired / manifest / arm-flag mismatch", "evaluation preflight not reproducible"],
+        "power_memo": ("E7-b seed scatter of the ungated ceiling is large (e.g. 41 / 7 / 19); median of 5 paired "
+                       "differences with a 4/5 sign guard; single matched evaluation binomial SD 3.4-4.6/240 (R0); "
+                       "margin 13 = 2*sqrt(2)*4.56"),
         "limits": ["the gate is an oracle-type judge (true state, known attacker max acceleration); the deployable "
                    "version narrows the fire condition by the conservative fold chi_eff (E9) — outside this contract",
                    "zero reaction margin (same-tick fire)", "point-mass 3DOF", "red-team budget conditional",
-                   "three chi points (no transition-location resolution)", "defense acceleration ratio fixed at 0.35"],
+                   "three chi points; H1 / H2 judged at chi 0.13 only", "defense acceleration ratio fixed at 0.35",
+                   "post-shot ROE in all arms (kinetic-first defenses not represented)"],
         "pre_seal_checks": ["label semantics unit tests tests/test_fs1_e10_gate.py::test_e10_label_semantics*",
                             "gate semantics tests (default bit-identical, blocked request consumes nothing, fire only "
-                            "on predicate, r_fire action ignored under the gate)", "deploy ticks exact (assert)", "measurement window: episode outcomes only"],
-        "not_evidence_for": ["pooling with E7-b / R1 / E8 (ungated numbers appear only as 'separate contract' reference)",
-                             "deployable fire control", "world ceiling", "blind prediction"],
+                            "on predicate, r_fire action ignored under the gate)",
+                            "canonical check 2026-12-07: gate x post_shot -> net capture with limiters armed after the shot; "
+                            "gate x inert -> kill radius 0, net capture", "deploy ticks exact (assert)"],
+        "not_evidence_for": ["pooling with E7-b / R1 / E8", "deployable fire control", "world ceiling", "blind prediction",
+                             "cooperation (retired vocabulary)"],
     }
     raw = json.dumps(body, sort_keys=True, separators=(",", ":"))
     return {**body, "manifest_hash": hashlib.sha256(raw.encode()).hexdigest()[:16]}
@@ -142,5 +200,6 @@ if __name__ == "__main__":
     for p in POINTS:
         assert abs(p["tau"] / 0.05 - round(p["tau"] / 0.05)) < 1e-6 and p["deploy_ticks"] == round(p["tau"] / 0.05), p
         print(p)
+    print({a: len(s["points"]) * len(SEEDS) for a, s in ARMS.items()}, "total", len(slots()))
     MANIFEST.write_text(json.dumps(build(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(MANIFEST, build()["manifest_hash"])
