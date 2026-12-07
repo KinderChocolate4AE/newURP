@@ -267,10 +267,12 @@ class FS1Env:
             nc = nc + 0.5 * ah * inn.tau_deploy ** 2
             self._fcs_v_prev = v_att.copy()
         axis = (nc - p_fin) / max(np.linalg.norm(nc - p_fin), 1e-9)
-        # E10 (docs/146): 게이트 아래에서는 막힌 요청이 무비용이라 발사 거리 선택에 득실이 없다 →
-        # r_fire 행동을 무시하고 범위 상한 (16 m = 계측 창) 안에서 항상 요청. BC 교사의 12 m 가 편향을 만들지 않게.
-        r_req = self.spec.r_fire_range[1] if self.spec.fire_gate == "robust" else f[3]
-        fire = float(f[4] > 0.5 and inn.fsm.state.value == "LOADED"
+        # E10 (docs/146): 게이트 아래에서는 막힌 요청이 무비용이라 발사 거리·arm 선택에 득실이 없다 →
+        # r_fire·arm 행동을 무시하고 범위 상한 (16 m = 계측 창) 안에서 항상 요청 (v1.2: arm 도 — 증류된 arm 이
+        # 술어 참 tick 에 0 을 내면 요청이 사라지는 교란 제거). 발사 시점은 게이트 (해석) 가 정한다.
+        gated = self.spec.fire_gate == "robust"
+        r_req = self.spec.r_fire_range[1] if gated else f[3]
+        fire = float((gated or f[4] > 0.5) and inn.fsm.state.value == "LOADED"
                      and np.linalg.norm(p_att - p_fin) <= r_req)
         acts[FIN] = np.r_[axis, 1.0, fire, self.station_accel(FIN, f[:3])]
         return acts

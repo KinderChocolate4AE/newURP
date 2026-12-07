@@ -150,6 +150,25 @@ def test_gate_with_post_shot_roe_lets_gated_shot_capture():
     assert run(FS1Spec(fire_gate="robust", limiter_inert=True)) == "NET_CAPTURE"
 
 
+def test_gate_ignores_arm_action():
+    """v1.2: 게이트 아래에서는 finisher arm 행동도 무효 — arm 0 이어도 16 m 안에서 요청하고 첫 보장 tick 에 포획.
+    게이트 없음은 arm 0 이면 발사하지 않는다 (학습 arm 이 그대로 의미를 가짐)."""
+    def run(spec, arm):
+        env = FS1Env(spec, seed=0)
+        np.random.seed(1)
+        env.reset(seed=1)
+        hl = {l: np.array([0, 0, 0, 0.0], np.float32) for l in env.limiter_ids}
+        hl["finisher_0"] = np.array([0, 0, 0, 16.0, arm], np.float32)
+        done, n_fire, lab = False, 0, None
+        while not done:
+            _, _, done, info = env.step({**hl, "adversary_0": np.zeros(3, np.float32)})
+            n_fire += bool(info["finisher_0"].get("fire_event"))
+            lab = info["finisher_0"].get("m4_outcome") or lab
+        return n_fire, lab
+    assert run(FS1Spec(fire_gate="robust"), 0.0) == run(FS1Spec(fire_gate="robust"), 1.0) == (1, "NET_CAPTURE")
+    assert run(FS1Spec(), 0.0)[0] == 0
+
+
 def test_gate_ignores_r_fire_action():
     """게이트 아래에서는 r_fire 행동이 무효 (16 m 안에서 항상 요청) — BC 교사의 12 m 가 기준 그물을 깎지 않게.
     게이트 없음은 r_fire 를 그대로 따른다 (4 m: 13 m 대의 발사 없음)."""

@@ -67,7 +67,7 @@
 
 ## 3. E10 — 현황과 실행 순서
 
-**봉인 (현행 v1.1)**: docs/146 §A, manifest **`7a7560e0a8f7796e`** (v1 = `aadc712e38a8199e`, 생산 없이 개정). 칸 G (게이트, χ 0.52/0.231/0.13) 15 + U (게이트 없음, χ 0.231/0.13) 10 + I (게이트 + limiter_inert, χ 0.13) 5 = **30 slot**, seed 40–44, **전 칸 교전 규칙 post_shot**, 레드팀 det 3e7 (1e7·2e7 스냅샷, jseed G 335000 / U 336000 / I 337000 + idx·100 + seed), 평가 seed 380000 + idx·1000 (같은 점이면 칸 공통). 판정: P-E10a `GATE_OPENS` · P-E10h1 `VIABILITY_GATE_HELPS` (χ 0.13, G − U 중앙값 ≥ 13 ∧ 4/5 양수) · P-E10h2 `LIMITERS_HELP_UNDER_GATE` (G − I 같은 규칙) + 예산 조건 라벨. 등록 예측: 수준·H1 지지, **H2 는 미지지 쪽이 더 가능성 높음** (게이트 없는 E7-b 15 slot 의 limiter 의존 보장 tick 0). 라벨 테스트 `tests/test_fs1_e10_gate.py` 10 종.
+**봉인 (현행 v1.2)**: docs/146 §A.0 + §A, manifest **`03ba3bd93c2878f5`** (v1 `aadc712e38a8199e` → v1.1 `7a7560e0a8f7796e` → v1.2, 모두 생산·결과 없이 개정). v1.2 = 게이트 칸 (G·I) 에서 FCS 가 arm 행동도 무시 → **G·I = 학습 위치 + 해석 발사**, U = 10월 레시피 (학습 arm·발사 거리). 칸 G (게이트, χ 0.52/0.231/0.13) 15 + U (게이트 없음, χ 0.231/0.13) 10 + I (게이트 + limiter_inert, χ 0.13) 5 = **30 slot**, seed 40–44, **전 칸 교전 규칙 post_shot**, 레드팀 det 3e7 (1e7·2e7 스냅샷, jseed G 335000 / U 336000 / I 337000 + idx·100 + seed), 평가 seed 380000 + idx·1000 (같은 점이면 칸 공통). 판정: P-E10a `GATE_OPENS` · P-E10h1 `VIABILITY_GATE_HELPS` (χ 0.13, G − U 중앙값 ≥ 13 ∧ 4/5 양수) · P-E10h2 `LIMITERS_HELP_UNDER_GATE` (G − I 같은 규칙) + 예산 조건 라벨. 등록 예측: 수준·H1 지지, **H2 는 미지지 쪽이 더 가능성 높음** (게이트 없는 E7-b 15 slot 의 limiter 의존 보장 tick 0). 라벨 테스트 `tests/test_fs1_e10_gate.py` 10 종.
 게이트 아래 FCS 는 r_fire 행동을 무시하고 16 m 안에서 항상 요청 (BC 교사의 12 m 가 기준 그물만 깎아 예측을 돕는 교란 제거 — 사용자 설명·동의 11-19).
 
 **정본 게이트**: 랜딩·테스트 완료 (기본값 비트 동일, 회귀 green).
@@ -157,3 +157,4 @@
   step-exact (술어 거짓 발사 0): 게이트 22 판 · 게이트×post_shot 13 판 · 게이트×inert 9 판. v1.1 전제 장면 재현 (기본 ROE = K_FIRST / post_shot·inert = NET_CAPTURE).
   생산 준비 (실행 안 함): BC 래퍼 `bc_variant_e10.py` (G/U/I 각 4 판 로컬 smoke OK), JAX train 칸 플래그 전달. 처리량은 로컬 CPU 잠정 측정 중 — GPU 수치는 서버 허락 후.
 - **열린 설계 문제 (사용자 결정 대기)**: 레시피의 `--distill-fire` 는 finisher arm 채널을 판정 라벨로 증류한다 → 게이트 칸 (G·I) 에서 실제 발사 = "학습 arm = 1 ∧ 술어 참". 학습 arm 이 술어 참 tick 에 0 을 내면 그 발사는 요청조차 안 된다 (H1 에 불리한 교란). main 제안 = v1.2: 게이트 아래 FCS 가 r_fire 처럼 **arm 도 무시** (LOADED ∧ d ≤ 16 m 이면 항상 요청). U 칸은 그대로 (학습 arm + 학습 r_fire = 10월 레시피).
+- **12-07 v1.2 결정 (사용자 승인)**: 게이트 칸에서 arm 도 무시 — manifest `03ba3bd93c2878f5`. 정본 FCS 수정 + `test_gate_ignores_arm_action`, 게이트 11 + FS1 회귀 49 green. JAX 는 FCS 미러 + 게이트 parity 재확인 필요.

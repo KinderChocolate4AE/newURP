@@ -1,4 +1,4 @@
-"""Seal E10 = 발사 게이트 학습 방어 — docs/146 (v1.1). 칸·격자·생산·판정 규칙의 단일 원천.
+"""Seal E10 = 발사 게이트 학습 방어 — docs/146 (v1.2). 칸·격자·생산·판정 규칙의 단일 원천.
 
     python scripts/fs1_e10_manifest.py     # 결과 보기 전 봉인 (artifacts/fs1/e10_manifest.json)
 
@@ -83,7 +83,7 @@ def verdict(net: dict, net_1e7: dict) -> dict:
 
 def build() -> dict:
     body = {
-        "schema": "fs1-e10-manifest-v1.1",
+        "schema": "fs1-e10-manifest-v1.2",
         "status": ("v1 sealed 2026-11-19 (aadc712e38a8199e). AMENDED v1.1 2026-12-07 BEFORE any E10 production or "
                    "result (none exists): user approval 2026-12-07 ('assume we get positive results — go'). Purpose: "
                    "turn E10 into the test form of the two URP application hypotheses. Changes: (1) arm U = ungated "
@@ -95,7 +95,14 @@ def build() -> dict:
                    "first fire); (3) judgments rebuilt to three (level, H1, H2) + budget condition label; the former "
                    "order judgment is demoted to report. NOT BLIND: E7-b episode records re-tabulated before v1 seal; "
                    "E7-b coop readouts show limiter-dependent robust ticks n_C = 0 in all ungated slots (seen before "
-                   "this amendment)"),
+                   "this amendment). AMENDED v1.2 2026-12-07, still before any production or result: under the gate "
+                   "the FCS also ignores the finisher arm action (user approval 2026-12-07 'go with your "
+                   "recommendation'). Reason (JAX session observation, confirmed in code): the recipe's --distill-fire "
+                   "trains the arm head on judge labels, so in gated arms the real fire condition was 'learned arm = 1 "
+                   "AND predicate true' — a learned arm of 0 on a predicate-true tick removed the request, a confound "
+                   "against H1. With a free blocked request and a single attacker there is no reason to hold fire. "
+                   "Arms G and I = learned positioning + analytic firing; arm U unchanged (learned arm + learned fire "
+                   "distance = the October recipe)"),
         "question": ("H1: does firing on the capture predicate (viability) beat a learned fire distance? H2: under the "
                      "gate, do path limiters raise net capture? level: does the gated defense open at low chi? — each "
                      "against its own adapted det red team at 3e7"),
@@ -104,8 +111,11 @@ def build() -> dict:
                                        "(v_shot_worst >= 1 and not boxed_in — the same predicate that freezes capture "
                                        "at the fire event, shepherd/env.py) is true; a blocked request consumes no "
                                        "shot, no waste, no fire cost. Hence fire == capture by construction. Under the gate "
-                                       "the FCS ignores the r_fire action and requests fire whenever armed, LOADED and "
-                                       "d <= 16 m (the measurement window). Learning decides station, acceleration, arm"),
+                                       "the FCS ignores the r_fire AND arm actions (v1.2) and requests fire whenever LOADED "
+                                       "and d <= 16 m (the measurement window). Learning decides station and "
+                                       "acceleration; the analytic gate decides the fire instant. The recipe keeps "
+                                       "--distill-fire in every arm (identical recipe); in G and I the arm head is "
+                                       "trained but unused by the FCS"),
                          "limiter_roe": ("post_shot (FS1Spec.limiter_roe, E7-c): limiter arm channel forced to 0 and "
                                          "contact kinetic off until the first fire; afterwards as before"),
                          "limiter_inert": "arm I only: physics kill radius 0 (no kinetic, no escape blocking in the judge)",
@@ -148,7 +158,7 @@ def build() -> dict:
                                 "(registered honestly). Not blind"),
                  "report": ["G across chi (median, order, end gap)", "H1 difference at chi 0.231",
                             "share of episodes with a robust tick per arm", "defended (all outcomes)", "penetration",
-                            "budget curve 1e7/2e7/3e7", "learned_sto", "arm and station statistics"]},
+                            "budget curve 1e7/2e7/3e7", "learned_sto", "station statistics; U-arm learned fire distance and arm"]},
         "label_meaning": {
             "VIABILITY_GATE_HELPS": ("in this world at chi 0.13, against matched 3e7 red teams, the gated learned defense "
                                      "out-captures the ungated learned defense by >= 13/240 median with >= 4/5 seeds — "
@@ -179,7 +189,7 @@ def build() -> dict:
                    "post-shot ROE in all arms (kinetic-first defenses not represented)"],
         "pre_seal_checks": ["label semantics unit tests tests/test_fs1_e10_gate.py::test_e10_label_semantics*",
                             "gate semantics tests (default bit-identical, blocked request consumes nothing, fire only "
-                            "on predicate, r_fire action ignored under the gate)",
+                            "on predicate, r_fire and arm actions ignored under the gate)",
                             "canonical check 2026-12-07: gate x post_shot -> net capture with limiters armed after the shot; "
                             "gate x inert -> kill radius 0, net capture", "deploy ticks exact (assert)"],
         "not_evidence_for": ["pooling with E7-b / R1 / E8", "deployable fire control", "world ceiling", "blind prediction",

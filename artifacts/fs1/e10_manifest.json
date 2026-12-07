@@ -1,10 +1,10 @@
 {
-  "schema": "fs1-e10-manifest-v1.1",
-  "status": "v1 sealed 2026-11-19 (aadc712e38a8199e). AMENDED v1.1 2026-12-07 BEFORE any E10 production or result (none exists): user approval 2026-12-07 ('assume we get positive results — go'). Purpose: turn E10 into the test form of the two URP application hypotheses. Changes: (1) arm U = ungated learned defense (H1 control, chi 0.231 / 0.13) and arm I = gated defense with inert limiters (H2 control, chi 0.13) added; (2) limiter ROE = post_shot in all arms — a pre-seal canonical check showed armed limiters kinetically kill a straight-in attacker before the gated shot (HARD_KILL), which would bias the net-capture comparison against limiters; post_shot also matches the judge, which counts limiter kill radii as blocking escapes DURING deployment (limiters are released at the first fire); (3) judgments rebuilt to three (level, H1, H2) + budget condition label; the former order judgment is demoted to report. NOT BLIND: E7-b episode records re-tabulated before v1 seal; E7-b coop readouts show limiter-dependent robust ticks n_C = 0 in all ungated slots (seen before this amendment)",
+  "schema": "fs1-e10-manifest-v1.2",
+  "status": "v1 sealed 2026-11-19 (aadc712e38a8199e). AMENDED v1.1 2026-12-07 BEFORE any E10 production or result (none exists): user approval 2026-12-07 ('assume we get positive results — go'). Purpose: turn E10 into the test form of the two URP application hypotheses. Changes: (1) arm U = ungated learned defense (H1 control, chi 0.231 / 0.13) and arm I = gated defense with inert limiters (H2 control, chi 0.13) added; (2) limiter ROE = post_shot in all arms — a pre-seal canonical check showed armed limiters kinetically kill a straight-in attacker before the gated shot (HARD_KILL), which would bias the net-capture comparison against limiters; post_shot also matches the judge, which counts limiter kill radii as blocking escapes DURING deployment (limiters are released at the first fire); (3) judgments rebuilt to three (level, H1, H2) + budget condition label; the former order judgment is demoted to report. NOT BLIND: E7-b episode records re-tabulated before v1 seal; E7-b coop readouts show limiter-dependent robust ticks n_C = 0 in all ungated slots (seen before this amendment). AMENDED v1.2 2026-12-07, still before any production or result: under the gate the FCS also ignores the finisher arm action (user approval 2026-12-07 'go with your recommendation'). Reason (JAX session observation, confirmed in code): the recipe's --distill-fire trains the arm head on judge labels, so in gated arms the real fire condition was 'learned arm = 1 AND predicate true' — a learned arm of 0 on a predicate-true tick removed the request, a confound against H1. With a free blocked request and a single attacker there is no reason to hold fire. Arms G and I = learned positioning + analytic firing; arm U unchanged (learned arm + learned fire distance = the October recipe)",
   "question": "H1: does firing on the capture predicate (viability) beat a learned fire distance? H2: under the gate, do path limiters raise net capture? level: does the gated defense open at low chi? — each against its own adapted det red team at 3e7",
   "world_change": {
     "flag": "FS1Spec.fire_gate = 'robust' (default 'off' is bit-identical to the current world)",
-    "semantics": "in LOADED a fire request is honoured only on a tick where the capture predicate (v_shot_worst >= 1 and not boxed_in — the same predicate that freezes capture at the fire event, shepherd/env.py) is true; a blocked request consumes no shot, no waste, no fire cost. Hence fire == capture by construction. Under the gate the FCS ignores the r_fire action and requests fire whenever armed, LOADED and d <= 16 m (the measurement window). Learning decides station, acceleration, arm",
+    "semantics": "in LOADED a fire request is honoured only on a tick where the capture predicate (v_shot_worst >= 1 and not boxed_in — the same predicate that freezes capture at the fire event, shepherd/env.py) is true; a blocked request consumes no shot, no waste, no fire cost. Hence fire == capture by construction. Under the gate the FCS ignores the r_fire AND arm actions (v1.2) and requests fire whenever LOADED and d <= 16 m (the measurement window). Learning decides station and acceleration; the analytic gate decides the fire instant. The recipe keeps --distill-fire in every arm (identical recipe); in G and I the arm head is trained but unused by the FCS",
     "limiter_roe": "post_shot (FS1Spec.limiter_roe, E7-c): limiter arm channel forced to 0 and contact kinetic off until the first fire; afterwards as before",
     "limiter_inert": "arm I only: physics kill radius 0 (no kinetic, no escape blocking in the judge)",
     "applies_to": "BC data collection, co-training, exploiter training, evaluation — all stages, per arm",
@@ -125,7 +125,7 @@
       "penetration",
       "budget curve 1e7/2e7/3e7",
       "learned_sto",
-      "arm and station statistics"
+      "station statistics; U-arm learned fire distance and arm"
     ]
   },
   "label_meaning": {
@@ -158,7 +158,7 @@
   ],
   "pre_seal_checks": [
     "label semantics unit tests tests/test_fs1_e10_gate.py::test_e10_label_semantics*",
-    "gate semantics tests (default bit-identical, blocked request consumes nothing, fire only on predicate, r_fire action ignored under the gate)",
+    "gate semantics tests (default bit-identical, blocked request consumes nothing, fire only on predicate, r_fire and arm actions ignored under the gate)",
     "canonical check 2026-12-07: gate x post_shot -> net capture with limiters armed after the shot; gate x inert -> kill radius 0, net capture",
     "deploy ticks exact (assert)"
   ],
@@ -169,5 +169,5 @@
     "blind prediction",
     "cooperation (retired vocabulary)"
   ],
-  "manifest_hash": "7a7560e0a8f7796e"
+  "manifest_hash": "03ba3bd93c2878f5"
 }
