@@ -158,3 +158,5 @@
   생산 준비 (실행 안 함): BC 래퍼 `bc_variant_e10.py` (G/U/I 각 4 판 로컬 smoke OK), JAX train 칸 플래그 전달. 처리량은 로컬 CPU 잠정 측정 중 — GPU 수치는 서버 허락 후.
 - **열린 설계 문제 (사용자 결정 대기)**: 레시피의 `--distill-fire` 는 finisher arm 채널을 판정 라벨로 증류한다 → 게이트 칸 (G·I) 에서 실제 발사 = "학습 arm = 1 ∧ 술어 참". 학습 arm 이 술어 참 tick 에 0 을 내면 그 발사는 요청조차 안 된다 (H1 에 불리한 교란). main 제안 = v1.2: 게이트 아래 FCS 가 r_fire 처럼 **arm 도 무시** (LOADED ∧ d ≤ 16 m 이면 항상 요청). U 칸은 그대로 (학습 arm + 학습 r_fire = 10월 레시피).
 - **12-07 v1.2 결정 (사용자 승인)**: 게이트 칸에서 arm 도 무시 — manifest `03ba3bd93c2878f5`. 정본 FCS 수정 + `test_gate_ignores_arm_action`, 게이트 11 + FS1 회귀 49 green. JAX 는 FCS 미러 + 게이트 parity 재확인 필요.
+- **12-07 JAX v1.2 parity green** — JAX 커밋 e8c8618 (FCS 미러 + 테스트 + golden 재생성), 병합 104197b (정본 800029a). parity + trainer + 정본 게이트 53 passed. 재생성 golden (기본·e10) 2700 판 라벨이 v1.1 기준값과 판 단위 동일, McNemar on max|z| 1.41 / off 1.00. step-exact 에 arm 0 행동열 추가, 술어 거짓 발사 0.
+  처리량 잠정 (로컬 CPU 8 코어, G χ 0.13 세계, 8 iter; **GPU 아님**): 벽시계 robust/off = **0.89** (def 쪽 ×0.75, att 쪽 ×1.02) — 멈춤 조건 (< 0.5) 해당 없음. GPU 비율은 서버 허락 후 재측정. BC 래퍼 `bc_variant_e10.py` 준비 완료.
