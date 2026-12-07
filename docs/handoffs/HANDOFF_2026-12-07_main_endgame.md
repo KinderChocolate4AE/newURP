@@ -152,3 +152,8 @@
 - JAX 세션 회신 (12-07): **11-19 에 이미 끝난 것** = 게이트 on step-exact parity (22 판: 발사 tick·막힌 tick 수·포획 일치, 술어 거짓 발사 0) · **평가 재현성 preflight 통과** (E8 a0/s20 정본 eval 2 회 episodes.jsonl 바이트 동일, 10월 생산본과도 같은 sha256) · 생산 smoke 일부 (전개 tick 6/4/3, env.tau == fsm.tau, 게이트 활성).
   **진행 중** = 기본 golden 재생성 → golden 비의존 parity·trainer·정본 게이트 9 종 → 게이트 on McNemar. **남은 것** = 처리량 off/robust (11-19 server4 측정분이 서버에 있음, 서버 복구 후 GPU 재측정). 생산은 main 신호 전까지 시작하지 않음.
 - 12-07 사용자 결정: 주제변경 신청서 안 냄 (제목 유지). **E10 개정 검토 중** (H1 대조군 = 게이트 없는 학습 방어, H2 = 게이트 아래 경로 제한기 무력화 칸 추가; GPU 2 장 여부) — 사용자 승인 대기.
+- **12-07 JAX parity green (로컬 CPU, x64)** — JAX 커밋 dece91e (게이트 미러 + parity), 병합 c15f540 (정본 9f69af2 v1.1). parity + trainer + 정본 게이트 50 passed.
+  기본값 off: 재생성 golden 2700 판 라벨이 10-11 생성본과 판 단위 동일, McNemar max|z| 1.00. 게이트 on McNemar max|z| 1.41 < 3 (뒤집힘 최대 2).
+  step-exact (술어 거짓 발사 0): 게이트 22 판 · 게이트×post_shot 13 판 · 게이트×inert 9 판. v1.1 전제 장면 재현 (기본 ROE = K_FIRST / post_shot·inert = NET_CAPTURE).
+  생산 준비 (실행 안 함): BC 래퍼 `bc_variant_e10.py` (G/U/I 각 4 판 로컬 smoke OK), JAX train 칸 플래그 전달. 처리량은 로컬 CPU 잠정 측정 중 — GPU 수치는 서버 허락 후.
+- **열린 설계 문제 (사용자 결정 대기)**: 레시피의 `--distill-fire` 는 finisher arm 채널을 판정 라벨로 증류한다 → 게이트 칸 (G·I) 에서 실제 발사 = "학습 arm = 1 ∧ 술어 참". 학습 arm 이 술어 참 tick 에 0 을 내면 그 발사는 요청조차 안 된다 (H1 에 불리한 교란). main 제안 = v1.2: 게이트 아래 FCS 가 r_fire 처럼 **arm 도 무시** (LOADED ∧ d ≤ 16 m 이면 항상 요청). U 칸은 그대로 (학습 arm + 학습 r_fire = 10월 레시피).
