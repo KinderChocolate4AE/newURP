@@ -160,3 +160,6 @@
 - **12-07 v1.2 결정 (사용자 승인)**: 게이트 칸에서 arm 도 무시 — manifest `03ba3bd93c2878f5`. 정본 FCS 수정 + `test_gate_ignores_arm_action`, 게이트 11 + FS1 회귀 49 green. JAX 는 FCS 미러 + 게이트 parity 재확인 필요.
 - **12-07 JAX v1.2 parity green** — JAX 커밋 e8c8618 (FCS 미러 + 테스트 + golden 재생성), 병합 104197b (정본 800029a). parity + trainer + 정본 게이트 53 passed. 재생성 golden (기본·e10) 2700 판 라벨이 v1.1 기준값과 판 단위 동일, McNemar on max|z| 1.41 / off 1.00. step-exact 에 arm 0 행동열 추가, 술어 거짓 발사 0.
   처리량 잠정 (로컬 CPU 8 코어, G χ 0.13 세계, 8 iter; **GPU 아님**): 벽시계 robust/off = **0.89** (def 쪽 ×0.75, att 쪽 ×1.02) — 멈춤 조건 (< 0.5) 해당 없음. GPU 비율은 서버 허락 후 재측정. BC 래퍼 `bc_variant_e10.py` 준비 완료.
+- **12-08 서버 복구 + 생산 착수 허락** — 연구실 서버 이전으로 IP 변경: server4 143.248.101.145 · server5 .146 · server6 .147 · server7 .151 · server8 .154 (server1·2·3 사용 불가). `~/.ssh/config` 는 옛 주소 (미수정) — main 이 scratchpad 의 임시 설정 `sshcfg_new` 로 접속 (server4·5·6 호스트 키 = 옛 기록과 동일, server4 데이터 무사, 정본 저장소는 ce1ffb3 시점).
+  점유 (12-08): 빈 GPU 8 장 (server4 2 · server5 2 · server6 2 · server7 GPU1 · server8 GPU0; server7 GPU0·server8 GPU1 = mjhong ollama).
+  **사용자 결정: server6 GPU 1 장으로 E10 생산 시작** (JAX 세션 실행; GPU1 사용, 작업 공간 /data1/hjhong/fs1jax — server6 에는 /data·우리 환경 없음, 환경 새로 구성). 정본 평가도 server6 CPU 에서 (server6 → server4 ssh 공개키 거부로 서버 간 전송 불가). **추가 GPU·다른 서버는 사용자 결재 사항.**
