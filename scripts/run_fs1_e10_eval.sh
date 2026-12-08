@@ -11,7 +11,8 @@ main() {
   WORKERS=${WORKERS:-6}
   OUT=artifacts/fs1/e10
   notify() { python -c "from shepherd.notify import ntfy; ntfy('$1', title='e10')" || true; }
-  flock /tmp/fs1_git.lock git pull -q --rebase origin feat/scale-up-v2 || true
+  HARVEST=${HARVEST:-1}   # 0 = git 단계 생략 (server6: GitHub 인증 없음 → 산출물은 main 이 로컬로 가져와 커밋)
+  [ "$HARVEST" = 1 ] && { flock /tmp/fs1_git.lock git pull -q --rebase origin feat/scale-up-v2 || true; }
   H=$(python -c "import sys; sys.path.insert(0, 'scripts'); from fs1_e10_manifest import load; print(load()['manifest_hash'])")
   ROE=$(python -c "import sys; sys.path.insert(0, 'scripts'); from fs1_e10_manifest import ROE; print(ROE)")
   N=$(python -c "import sys; sys.path.insert(0, 'scripts'); from fs1_e10_manifest import N; print(N)")
@@ -40,8 +41,12 @@ main() {
     sleep 600
   done
   python scripts/fs1_e10_readout.py --root "$OUT" > "$OUT/readout.log" 2>&1
-  flock /tmp/fs1_git.lock bash -c "git add '$OUT' && git commit -m 'science(fs1): harvest E10 gated-fire evaluation (manifest $H)' \
-      -m 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>' && git pull --rebase origin feat/scale-up-v2 && git push origin feat/scale-up-v2"
-  notify "E10 eval pushed"
+  if [ "$HARVEST" = 1 ]; then
+    flock /tmp/fs1_git.lock bash -c "git add '$OUT' && git commit -m 'science(fs1): harvest E10 gated-fire evaluation (manifest $H)' \
+        -m 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>' && git pull --rebase origin feat/scale-up-v2 && git push origin feat/scale-up-v2"
+    notify "E10 eval pushed"
+  else
+    notify "E10 eval done (HARVEST=0) - main fetches artifacts"
+  fi
 }
 main "$@"; exit
